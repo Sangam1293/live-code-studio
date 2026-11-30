@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#08090e" />
+  <title>Live Code Studio — Video &amp; Image to Live Code</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" class="app">
+    <!-- Ambient Aurora Background -->
+    <div class="ambient-bg" aria-hidden="true">
+      <div class="orb orb-1"></div>
+      <div class="orb orb-2"></div>
+      <div class="orb orb-3"></div>
+    </div>
+
+    <!-- Top Navigation Bar -->
+    <header id="topBar" class="top-bar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" fill="url(#agGrad)"/>
+            <defs>
+              <linearGradient id="agGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#60A5FA"/>
+                <stop offset="0.5" stop-color="#A78BFA"/>
+                <stop offset="1" stop-color="#2DD4BF"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Live Code Studio</h1>
+          <div class="status-pill">
+            <span class="live-dot"></span>
+            <span id="statusText">Demo Loop • 60 FPS</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Segmented Source Switcher -->
+      <nav class="source-pills" role="group" aria-label="Media Source">
+        <button class="pill active" data-source="demo" id="btnDemo">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+          <span>Demo</span>
+        </button>
+        <button class="pill" data-source="webcam" id="btnWebcam">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+          <span>Webcam</span>
+        </button>
+        <label class="pill file-pill" id="pillVideo" for="videoInput">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span>Upload Video</span>
+          <input type="file" id="videoInput" accept="video/*" hidden />
+        </label>
+        <label class="pill file-pill" id="pillImage" for="imageInput">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+          <span>Upload Image</span>
+          <input type="file" id="imageInput" accept="image/*" hidden />
+        </label>
+      </nav>
+
+      <!-- Top Actions -->
+      <div class="top-actions">
+        <button class="btn" id="btnPlayPause" title="Play / Pause (Space)">
+          <span id="playPauseIcon">⏸</span>
+          <span class="btn-label" id="playPauseLabel">Pause</span>
+        </button>
+        <button class="btn record-btn" id="btnRecord" title="Record Code Video (.webm)">
+          <span class="rec-dot"></span>
+          <span id="recordLabel">Record</span>
+        </button>
+        <button class="btn" id="btnSnapshot" title="Save Frame (.png)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span class="btn-label">Snapshot</span>
+        </button>
+        <button class="btn icon-only" id="btnHideUI" title="Cinema Mode — Hide UI (H)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button class="btn icon-only" id="btnFullscreen" title="Fullscreen (F)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Studio Workspace Body -->
+    <div class="workspace">
+      <!-- Center Canvas Stage -->
+      <main class="stage" id="stage">
+        <div class="canvas-frame">
+          <div class="canvas-wrap" id="canvasWrap">
+            <canvas id="codeCanvas"></canvas>
+          </div>
+        </div>
+
+        <!-- Video Transport Overlay (when uploaded video is active) -->
+        <div id="videoTransport" class="video-transport hidden">
+          <span class="time-label" id="currentTimeLabel">0:00</span>
+          <input type="range" id="seekBar" min="0" max="1000" value="0" class="seek-bar" />
+          <span class="time-label" id="durationLabel">0:00</span>
+          <label class="mini-check">
+            <input type="checkbox" id="chkLoop" checked />
+            <span>Loop</span>
+          </label>
+        </div>
+
+        <!-- Upload-First Antigravity Glass Prompt -->
+        <div id="uploadCta" class="upload-cta">
+          <div class="upload-cta-left">
+            <div class="cta-sparkle" aria-hidden="true">✦</div>
+            <div class="upload-cta-text">
+              <strong>Convert any video or image into live code</strong>
+              <span>Drop a file anywhere on stage, upload from device, or open webcam</span>
+            </div>
+          </div>
+          <div class="upload-cta-actions">
+            <label class="cta-primary" for="anyMediaInput">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Upload Media
+              <input type="file" id="anyMediaInput" accept="video/*,image/*" hidden />
+            </label>
+            <button class="cta-secondary" id="ctaWebcamBtn">Camera</button>
+            <button class="cta-close" id="ctaCloseBtn" title="Dismiss">✕</button>
+          </div>
+        </div>
+
+        <!-- Cinema Mode Restore Button -->
+        <button id="restoreUIBtn" class="restore-ui-btn hidden" title="Show Studio UI (H)">
+          Show Studio UI (H)
+        </button>
+
+        <!-- Drag & Drop Overlay -->
+        <div id="dropOverlay" class="drop-overlay hidden">
+          <div class="drop-box">
+            <div class="drop-icon">&lt;/&gt;</div>
+            <p>Drop video or image to convert</p>
+            <span>Renders live into colored code characters</span>
+          </div>
+        </div>
+
+        <!-- Toast Notice -->
+        <div id="toast" class="toast hidden"></div>
+      </main>
+
+      <!-- Right Inspector Sidebar (Antigravity Style) -->
+      <aside id="controlPanel" class="inspector">
+        <div class="inspector-header">
+          <span class="inspector-title">Render Inspector</span>
+          <span class="inspector-badge">REAL-TIME</span>
+        </div>
+
+        <div class="inspector-scroll">
+          <!-- Presets Section -->
+          <section class="panel-section">
+            <h2 class="section-label">Style Presets</h2>
+            <div class="preset-grid">
+              <button class="preset-chip active" data-preset="reel">
+                <span class="swatch swatch-reel"></span>
+                <span>Reel Classic</span>
+              </button>
+              <button class="preset-chip" data-preset="actual">
+                <span class="swatch swatch-actual"></span>
+                <span>Actual Color</span>
+              </button>
+              <button class="preset-chip" data-preset="source">
+                <span class="swatch swatch-source"></span>
+                <span>Source Code</span>
+              </button>
+              <button class="preset-chip" data-preset="matrix">
+                <span class="swatch swatch-matrix"></span>
+                <span>Matrix</span>
+              </button>
+              <button class="preset-chip" data-preset="amber">
+                <span class="swatch swatch-amber"></span>
+                <span>Amber CRT</span>
+              </button>
+              <button class="preset-chip" data-preset="neon">
+                <span class="swatch swatch-neon"></span>
+                <span>Cyber Neon</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Pattern & Palette Section -->
+          <section class="panel-section">
+            <h2 class="section-label">Code &amp; Palette</h2>
+            <div class="field">
+              <label for="codeMode">Code Pattern</label>
+              <select id="codeMode">
+                <option value="ascii" selected>ASCII Dense (Detailed)</option>
+                <option value="code">Live Source Code</option>
+                <option value="binary">Binary (0 / 1)</option>
+                <option value="matrix">Matrix Symbols</option>
+                <option value="custom">Custom Text</option>
+              </select>
+            </div>
+
+            <div class="field hidden" id="customTextGroup">
+              <label for="customTextInput">Custom Code / Word</label>
+              <input type="text" id="customTextInput" value="CODE LIFE ART 01 " maxlength="80" />
+            </div>
+
+            <div class="field">
+              <label for="colorMode">Color Mode</label>
+              <select id="colorMode">
+                <option value="vibrant" selected>Vibrant RGB (Reel Look)</option>
+                <option value="actual">Actual Color (Exact RGB)</option>
+                <option value="true">True Color</option>
+                <option value="matrix">Matrix Green</option>
+                <option value="cyan">Cyber Cyan</option>
+                <option value="amber">Amber Terminal</option>
+                <option value="mono">Monochrome White</option>
+              </select>
+            </div>
+          </section>
+
+          <!-- Sliders Section -->
+          <section class="panel-section">
+            <h2 class="section-label">Tuning</h2>
+            <div class="slider-field">
+              <div class="slider-head">
+                <label for="densitySlider">Density</label>
+                <span class="val" id="densityVal">135 cols</span>
+              </div>
+              <input type="range" id="densitySlider" min="50" max="220" step="5" value="135" />
+            </div>
+
+            <div class="slider-field">
+              <div class="slider-head">
+                <label for="brightnessSlider">Brightness</label>
+                <span class="val" id="brightnessVal">1.15</span>
+              </div>
+              <input type="range" id="brightnessSlider" min="0.5" max="2.2" step="0.05" value="1.15" />
+            </div>
+
+            <div class="slider-field">
+              <div class="slider-head">
+                <label for="contrastSlider">Contrast</label>
+                <span class="val" id="contrastVal">1.25</span>
+              </div>
+              <input type="range" id="contrastSlider" min="0.5" max="2.5" step="0.05" value="1.25" />
+            </div>
+
+            <div class="slider-field">
+              <div class="slider-head">
+                <label for="bgTintSlider">Color Backdrop</label>
+                <span class="val" id="bgTintVal">0%</span>
+              </div>
+              <input type="range" id="bgTintSlider" min="0" max="70" step="2" value="0" />
+            </div>
+          </section>
+
+          <!-- Live Extracted Color Codes -->
+          <section class="panel-section">
+            <h2 class="section-label">Actual Frame Colors</h2>
+            <div class="palette-strip" id="paletteStrip" title="Click any swatch to copy HEX"></div>
+            <div class="color-readout" id="colorReadout">
+              <span class="readout-dot" id="readoutDot"></span>
+              <span id="readoutText">Hover canvas to inspect pixel</span>
+            </div>
+          </section>
+
+          <!-- Switches Section -->
+          <section class="panel-section">
+            <h2 class="section-label">Behavior</h2>
+            <label class="switch-row" title="Keep faint code characters visible in dark areas">
+              <div class="switch-copy">
+                <span>Dim BG Grid</span>
+                <small>Subtle characters in shadows</small>
+              </div>
+              <input type="checkbox" id="chkDimGrid" class="switch-input" checked />
+              <span class="switch-track"></span>
+            </label>
+
+            <label class="switch-row" title="Stream / cycle code glyphs continuously">
+              <div class="switch-copy">
+                <span>Live Stream</span>
+                <small>Animate code tokens over time</small>
+              </div>
+              <input type="checkbox" id="chkAnimateChars" class="switch-input" checked />
+              <span class="switch-track"></span>
+            </label>
+
+            <label class="switch-row" title="Mirror horizontally (recommended for selfie camera)">
+              <div class="switch-copy">
+                <span>Mirror Video</span>
+                <small>Flip horizontally</small>
+              </div>
+              <input type="checkbox" id="chkMirror" class="switch-input" />
+              <span class="switch-track"></span>
+            </label>
+          </section>
+        </div>
+
+        <div class="inspector-footer">
+          <span class="shortcut-hint">Shortcuts: <code>Space</code> Play • <code>H</code> Cinema • <code>F</code> Fullscreen</span>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Hidden Media Elements -->
+    <video id="sourceVideo" playsinline muted loop crossorigin="anonymous" class="hidden-media"></video>
+    <img id="sourceImage" alt="" class="hidden-media" />
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
