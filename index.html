@@ -142,6 +142,22 @@
 
         <!-- Toast Notice -->
         <div id="toast" class="toast hidden"></div>
+
+        <!-- Export / iOS Save Modal -->
+        <div id="exportModal" class="export-modal hidden" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+          <div class="export-card">
+            <div class="export-head">
+              <strong id="exportTitle">Ready to Save</strong>
+              <button id="exportCloseBtn" class="cta-close" title="Close">✕</button>
+            </div>
+            <div class="export-preview" id="exportPreview"></div>
+            <p class="export-hint" id="exportHint">Tap Share / Save to save directly to Photos, or Download file.</p>
+            <div class="export-actions">
+              <button id="exportShareBtn" class="cta-primary">Share / Save to Photos</button>
+              <a id="exportDownloadBtn" class="cta-secondary" download="live-code-export">Download</a>
+            </div>
+          </div>
+        </div>
       </main>
 
       <!-- Right Inspector Sidebar (Antigravity Style) -->
@@ -301,7 +317,7 @@
     </div>
 
     <!-- Hidden Media Elements -->
-    <video id="sourceVideo" playsinline muted loop crossorigin="anonymous" class="hidden-media"></video>
+    <video id="sourceVideo" playsinline webkit-playsinline muted loop crossorigin="anonymous" class="hidden-media"></video>
     <img id="sourceImage" alt="" class="hidden-media" />
   </div>
 

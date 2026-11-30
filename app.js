@@ -60,6 +60,17 @@
   const dropOverlay = document.getElementById('dropOverlay');
   const toastEl = document.getElementById('toast');
   const presetChips = document.querySelectorAll('.preset-chip');
+  const exportModal = document.getElementById('exportModal');
+  const exportTitle = document.getElementById('exportTitle');
+  const exportPreview = document.getElementById('exportPreview');
+  const exportHint = document.getElementById('exportHint');
+  const exportShareBtn = document.getElementById('exportShareBtn');
+  const exportDownloadBtn = document.getElementById('exportDownloadBtn');
+  const exportCloseBtn = document.getElementById('exportCloseBtn');
+
+  const isIOS =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
   // Offscreen canvases for fast sampling & demo generation
   const sampleCanvas = document.createElement('canvas');
@@ -769,8 +780,9 @@
     sourceVideo.src = activeObjectUrl;
     sourceVideo.loop = chkLoop.checked;
     sourceVideo.muted = true;
+    sourceVideo.playsInline = true;
 
-    sourceVideo.onloadedmetadata = () => {
+    const startLoadedVideo = () => {
       durationLabel.textContent = formatTime(sourceVideo.duration);
       sourceVideo.play().catch(() => {});
       sourceType = 'video';
@@ -780,6 +792,12 @@
       setActiveSourcePill('video');
       showToast(`Loaded video: ${file.name}`);
     };
+
+    sourceVideo.onloadedmetadata = startLoadedVideo;
+    sourceVideo.oncanplay = () => {
+      if (sourceType !== 'video') startLoadedVideo();
+    };
+    sourceVideo.load();
   }
 
   function loadImageFile(file) {
@@ -815,33 +833,154 @@
     updatePlayPauseUI();
   }
 
-  // Recording (.webm)
+  // Export Modal & iOS-compatible saving
+  let activeExportUrl = null;
+  let activeExportFile = null;
+
+  function closeExportModal() {
+    exportModal.classList.add('hidden');
+    exportPreview.innerHTML = '';
+    if (activeExportUrl) {
+      URL.revokeObjectURL(activeExportUrl);
+      activeExportUrl = null;
+    }
+    activeExportFile = null;
+  }
+
+  function triggerAnchorDownload(url, filename) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 250);
+  }
+
+  function openExportModal({ blob, filename, kind }) {
+    closeExportModal();
+    activeExportUrl = URL.createObjectURL(blob);
+    try {
+      activeExportFile = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+    } catch (_) {
+      activeExportFile = null;
+    }
+
+    exportTitle.textContent = kind === 'video' ? 'Code Video Ready' : 'Snapshot Ready';
+    exportDownloadBtn.href = activeExportUrl;
+    exportDownloadBtn.download = filename;
+
+    if (kind === 'video') {
+      const vid = document.createElement('video');
+      vid.src = activeExportUrl;
+      vid.controls = true;
+      vid.playsInline = true;
+      vid.loop = true;
+      vid.muted = true;
+      vid.autoplay = true;
+      exportPreview.appendChild(vid);
+      exportHint.textContent = isIOS
+        ? 'On iPhone/iPad: tap "Share / Save to Photos" → Save Video.'
+        : 'Preview your recorded code video below or download it.';
+    } else {
+      const img = document.createElement('img');
+      img.src = activeExportUrl;
+      img.alt = 'Code snapshot preview';
+      exportPreview.appendChild(img);
+      exportHint.textContent = isIOS
+        ? 'On iPhone/iPad: tap "Share / Save to Photos" → Save Image, or press & hold the image.'
+        : 'Preview your code snapshot or download it.';
+    }
+
+    const canNativeShare =
+      typeof navigator.canShare === 'function' &&
+      typeof navigator.share === 'function' &&
+      navigator.canShare({ files: [activeExportFile] });
+    exportShareBtn.classList.toggle('hidden', !canNativeShare);
+
+    exportModal.classList.remove('hidden');
+  }
+
+  exportShareBtn.addEventListener('click', async () => {
+    if (!activeExportFile || typeof navigator.share !== 'function') return;
+    try {
+      await navigator.share({
+        files: [activeExportFile],
+        title: 'Live Code Studio',
+      });
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        showToast('Share failed — use Download or press & hold the preview.');
+      }
+    }
+  });
+
+  exportCloseBtn.addEventListener('click', closeExportModal);
+  exportModal.addEventListener('click', (e) => {
+    if (e.target === exportModal) closeExportModal();
+  });
+
+  // Recording (.mp4 on iOS Safari, .webm / .mp4 elsewhere)
   function toggleRecording() {
     if (mediaRecorder && mediaRecorder.state === 'recording') {
+      try {
+        if (typeof mediaRecorder.requestData === 'function') {
+          mediaRecorder.requestData();
+        }
+      } catch (_) {}
       mediaRecorder.stop();
       return;
     }
 
     if (typeof codeCanvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
-      showToast('Video recording is not supported in this browser.');
+      showToast('Video recording is not supported in this browser. Try Snapshot instead.');
       return;
     }
 
-    const stream = codeCanvas.captureStream(30);
-    const mimeCandidates = [
-      'video/webm;codecs=vp9',
-      'video/webm;codecs=vp8',
-      'video/webm',
-    ];
-    const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+    // Ensure at least one fresh frame is painted before capturing
+    const stream = codeCanvas.captureStream(isIOS ? 24 : 30);
+    const mimeCandidates = isIOS
+      ? [
+          'video/mp4;codecs=avc1',
+          'video/mp4',
+          'video/webm;codecs=vp8',
+          'video/webm',
+        ]
+      : [
+          'video/webm;codecs=vp9',
+          'video/webm;codecs=vp8',
+          'video/webm',
+          'video/mp4;codecs=avc1',
+          'video/mp4',
+        ];
+    const mimeType = mimeCandidates.find((m) => {
+      try {
+        return typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m);
+      } catch (_) {
+        return false;
+      }
+    }) || '';
 
     recordedChunks = [];
-    try {
-      mediaRecorder = mimeType
-        ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 })
-        : new MediaRecorder(stream);
-    } catch (e) {
-      showToast('Unable to start recording in this browser.');
+    const optionTries = [];
+    if (mimeType) {
+      if (!isIOS) optionTries.push({ mimeType, videoBitsPerSecond: 6_000_000 });
+      optionTries.push({ mimeType });
+    }
+    optionTries.push({});
+
+    mediaRecorder = null;
+    for (const opts of optionTries) {
+      try {
+        mediaRecorder = Object.keys(opts).length ? new MediaRecorder(stream, opts) : new MediaRecorder(stream);
+        break;
+      } catch (_) {
+        mediaRecorder = null;
+      }
+    }
+
+    if (!mediaRecorder) {
+      showToast('Unable to start recording on this device.');
       return;
     }
 
@@ -849,22 +988,50 @@
       if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
     };
 
+    mediaRecorder.onerror = () => {
+      clearInterval(recordTimerInterval);
+      btnRecord.classList.remove('recording');
+      recordLabel.textContent = 'Record';
+      showToast('Recording stopped due to browser error.');
+    };
+
     mediaRecorder.onstop = () => {
       clearInterval(recordTimerInterval);
       btnRecord.classList.remove('recording');
       recordLabel.textContent = 'Record';
+      stream.getTracks().forEach((t) => t.stop());
 
-      const blob = new Blob(recordedChunks, { type: mimeType || 'video/webm' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `live-code-video-${Date.now()}.webm`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-      showToast('Code video saved (.webm)!');
+      if (!recordedChunks.length) {
+        showToast('No video frames captured — try recording a bit longer.');
+        return;
+      }
+
+      const detectedType = recordedChunks[0]?.type || mediaRecorder.mimeType || mimeType || (isIOS ? 'video/mp4' : 'video/webm');
+      const isMp4 = detectedType.includes('mp4');
+      const ext = isMp4 ? 'mp4' : 'webm';
+      const filename = `live-code-video-${Date.now()}.${ext}`;
+      const blob = new Blob(recordedChunks, { type: detectedType });
+
+      if (isIOS) {
+        openExportModal({ blob, filename, kind: 'video' });
+        showToast('Video ready — tap Share / Save to Photos!');
+      } else {
+        const url = URL.createObjectURL(blob);
+        triggerAnchorDownload(url, filename);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        showToast(`Code video saved (.${ext})!`);
+      }
     };
 
-    mediaRecorder.start(250);
+    try {
+      // iOS Safari MP4 MediaRecorder works most reliably without short timeslices
+      if (isIOS) mediaRecorder.start();
+      else mediaRecorder.start(250);
+    } catch (e) {
+      showToast('Unable to start video recording on this browser.');
+      return;
+    }
+
     recordStartTime = Date.now();
     btnRecord.classList.add('recording');
     recordLabel.textContent = 'Stop 0:00';
@@ -872,15 +1039,36 @@
       const elapsed = Math.floor((Date.now() - recordStartTime) / 1000);
       recordLabel.textContent = `Stop ${formatTime(elapsed)}`;
     }, 500);
-    showToast('Recording started — click Stop when finished.');
+    showToast('Recording started — tap Stop when finished.');
   }
 
   function takeSnapshot() {
-    const a = document.createElement('a');
-    a.href = codeCanvas.toDataURL('image/png');
-    a.download = `live-code-frame-${Date.now()}.png`;
-    a.click();
-    showToast('Snapshot saved (.png)!');
+    const filename = `live-code-frame-${Date.now()}.png`;
+    const handleBlob = (blob) => {
+      if (!blob) {
+        showToast('Could not capture snapshot.');
+        return;
+      }
+      if (isIOS) {
+        openExportModal({ blob, filename, kind: 'image' });
+        showToast('Snapshot ready — tap Share / Save to Photos!');
+      } else {
+        const url = URL.createObjectURL(blob);
+        triggerAnchorDownload(url, filename);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        showToast('Snapshot saved (.png)!');
+      }
+    };
+
+    if (typeof codeCanvas.toBlob === 'function') {
+      codeCanvas.toBlob(handleBlob, 'image/png');
+    } else {
+      const dataUrl = codeCanvas.toDataURL('image/png');
+      fetch(dataUrl)
+        .then((r) => r.blob())
+        .then(handleBlob)
+        .catch(() => showToast('Could not capture snapshot.'));
+    }
   }
 
   function toggleCinemaMode() {
@@ -889,10 +1077,14 @@
   }
 
   function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-      appEl.requestFullscreen?.().catch(() => {});
+    if (document.fullscreenEnabled && typeof appEl.requestFullscreen === 'function') {
+      if (!document.fullscreenElement) {
+        appEl.requestFullscreen().catch(() => toggleCinemaMode());
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
     } else {
-      document.exitFullscreen?.().catch(() => {});
+      toggleCinemaMode();
     }
   }
 
